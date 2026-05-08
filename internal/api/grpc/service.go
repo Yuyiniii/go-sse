@@ -1,26 +1,48 @@
-package __
+package grpc
 
 import (
-	"google.golang.org/grpc"
-	"log"
-	"net"
-	"sse/internal/ports"
-	"sync"
+	"context"
+	"fmt"
+
+	"sse/internal/app/port"
 )
 
-func Run(wg *sync.WaitGroup, hub ports.Hub) {
-	lis, err := net.Listen("tcp", ":50051")
-	if err != nil {
-		log.Fatalf("failed to listen on port 50051: %v", err)
+type Server struct {
+	UnimplementedMessageServiceServer
+	connSvc    port.ConnectionUseCase
+	publishSvc port.PublishUseCase
+}
+
+func NewServer(connSvc port.ConnectionUseCase, publishSvc port.PublishUseCase) *Server {
+	return &Server{connSvc: connSvc, publishSvc: publishSvc}
+}
+
+func (s *Server) mustEmbedUnimplementedMessageServiceServer() {}
+
+func (s *Server) PublishByTopic(ctx context.Context, req *PublishByTopicRequest) (*Empty, error) {
+	return &Empty{}, s.publishSvc.ToTopic(ctx, req.Topic, []byte(req.Message))
+}
+
+func (s *Server) PublishByUserId(ctx context.Context, req *PublishByUserIdRequest) (*Empty, error) {
+	return &Empty{}, s.publishSvc.ToUser(ctx, req.UserId, []byte(req.Message))
+}
+
+func (s *Server) PublishByClientType(ctx context.Context, req *PublishByClientTypeRequest) (*Empty, error) {
+	return &Empty{}, s.publishSvc.ToType(ctx, req.ClientType, []byte(req.Message))
+}
+
+func (s *Server) PublishToClient(ctx context.Context, req *PublishToClientRequest) (*Empty, error) {
+	return &Empty{}, s.publishSvc.ToClient(ctx, req.UserId, req.ClientType, []byte(req.Message))
+}
+
+func (s *Server) Status(ctx context.Context, _ *StatusRequest) (*StatusResponse, error) {
+	stats := s.connSvc.Status(ctx)
+	resp := &StatusResponse{Stats: make([]*ClientStat, 0, len(stats))}
+	for _, st := range stats {
+		resp.Stats = append(resp.Stats, &ClientStat{
+			ClientId: fmt.Sprintf("%d", st.ClientID),
+			Status:   st.ClientType,
+		})
 	}
-	grpcServer := grpc.NewServer()
-	RegisterMessageServiceServer(grpcServer, &Server{Hub: hub})
-	// 启动gRPC服务器的goroutine
-	go func() {
-		defer wg.Done()
-		log.Println("gRPC server is running on :50051")
-		if err := grpcServer.Serve(lis); err != nil {
-			log.Fatalf("failed to serve gRPC: %s", err)
-		}
-	}()
+	return resp, nil
 }

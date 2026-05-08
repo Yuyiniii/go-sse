@@ -4,7 +4,7 @@
 // - protoc             v3.19.4
 // source: service.proto
 
-package __
+package grpc
 
 import (
 	context "context"

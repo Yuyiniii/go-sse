@@ -1,0 +1,37 @@
+# Binaries
+/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Build output
+*.test
+*.out
+/dist/
+
+# Go workspace
+go.work
+go.work.sum
+
+# Claude Code
+.claude/
+
+# JetBrains IDEs
+.idea/
+
+# VS Code
+.vscode/
+
+# macOS
+.DS_Store
+
+# Local config overrides
+config/config.local.yaml
+*.local.yaml
+
+# Environment files
+.env
+.env.*
+!.env.example

@@ -1,7 +1,7 @@
 syntax = "proto3";
 
-package grpc; // 根据需要修改为你的包名
-option go_package = "./"; // 修改为您的 Go 包路径
+package grpc;
+option go_package = "sse/internal/api/grpc";
 
 
 service MessageService {

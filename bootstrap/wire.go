@@ -1,16 +1,31 @@
 package bootstrap
 
 import (
-	"sse/internal/adapters/hub"
-	"sse/internal/ports"
+	"sse/internal/app"
+	"sse/internal/app/port"
+	infraHub "sse/internal/infra/hub"
+	"sse/pkg/config"
 )
 
+// Container holds the wired-up application services.
 type Container struct {
-	ShardedHub ports.Hub
+	ConnSvc    port.ConnectionUseCase
+	PublishSvc port.PublishUseCase
 }
 
-func NewContainer() *Container {
+func NewContainer(cfg *config.Config) *Container {
+	if cfg == nil {
+		cfg = config.Default()
+	}
+
+	registry := infraHub.NewRegistry(cfg.Hub.MaxConnsPerUser)
+	router := infraHub.NewShardedRouter(cfg.Hub.Shards, cfg.Hub.RingBufSize)
+
+	connSvc := app.NewConnectionService(registry, router, router, cfg.Sse.ClientChanSize)
+	publishSvc := app.NewPublishService(registry, router, router, connSvc, cfg.Hub.DropSlowClient)
+
 	return &Container{
-		ShardedHub: hub.NewShardedHub(),
+		ConnSvc:    connSvc,
+		PublishSvc: publishSvc,
 	}
 }

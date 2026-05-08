@@ -1,95 +1,105 @@
 package config
 
 import (
-	"github.com/spf13/viper"
+	"fmt"
 	"os"
+	"path/filepath"
+
+	"github.com/spf13/viper"
 )
 
-var Config = loadConfig()
-
-type config struct {
-	Server struct {
-		Addr int `yaml:"addr"`
-	} `yaml:"server"`
-
-	Sse struct {
-		HeartbeatSec    int `yaml:"heartbeatSec"`    // 心跳时间
-		ClientChanSize  int `yaml:"clientChanSize"`  // 客户端通道大小
-		WriteTimeoutSec int `yaml:"writeTimeoutSec"` // 写超时时间
-	} `yaml:"sse"`
-
-	Hub struct {
-		Shards         int  `yaml:"shards"`         // 分片数
-		DropSlowClient bool `yaml:"dropSlowClient"` // 是否丢弃慢客户端
-	} `yaml:"hub"`
-
-	Redis struct {
-		Addr   string `yaml:"addr"`   // Redis 地址
-		Passwd string `yaml:"passwd"` // Redis 密码
-		Db     int    `yaml:"db"`     // 数据库
-
-		Streams struct {
-			Enabled bool `yaml:"enabled"` // 是否启用
-			Maxlen  int  `yaml:"maxlen"`  // 每个 topic 的保留条数
-		} `yaml:"streams"`
-
-		Pubsub struct {
-			Pattern     string `yaml:"pattern"`     // 订阅模式
-			PumpWorkers int    `yaml:"pumpWorkers"` // 并行解析/分发 worker 数
-		} `yaml:"pubsub"`
-	} `yaml:"redis"`
-
-	Persistence struct {
-		Enabled bool   `yaml:"enabled"` // 启用持久化
-		Kind    string `yaml:"kind"`    // 持久化类型
-		Dsn     string `yaml:"dsn"`     // 数据源名称
-		Batch   struct {
-			Enabled         bool `yaml:"enabled"`         // 批处理是否启用
-			MaxItems        int  `yaml:"maxItems"`        // 最大条目数
-			MaxBytes        int  `yaml:"maxBytes"`        // 最大字节数
-			FlushIntervalMs int  `yaml:"flushIntervalMs"` // 刷新间隔
-		} `yaml:"batch"`
-
-		Topics struct {
-			Include []string `yaml:"include"` // 包含的主题
-			Exclude []string `yaml:"exclude"` // 排除的主题
-		} `yaml:"topics"`
-
-		Retention struct {
-			Days int `yaml:"days"` // 保留天数
-		} `yaml:"retention"`
-	} `yaml:"persistence"`
-
-	Publish struct {
-		DefaultMaxlen int `yaml:"defaultMaxlen"` // 默认最大长度
-		RateLimitQps  int `yaml:"rateLimitQps"`  // 限流 QPS
-	} `yaml:"publish"`
-
-	Grpc struct {
-		Enabled bool `yaml:"enabled"`
-	} `yaml:"grpc"`
+type Config struct {
+	Server ServerConfig `mapstructure:"server"`
+	Sse    SSEConfig    `mapstructure:"sse"`
+	Hub    HubConfig    `mapstructure:"hub"`
+	Grpc   GrpcConfig   `mapstructure:"grpc"`
 }
 
-func loadConfig() *config {
-	vip := viper.New()
+type ServerConfig struct {
+	Addr int `mapstructure:"addr"`
+}
 
-	path, err := os.Getwd()
+type SSEConfig struct {
+	HeartbeatSec   int `mapstructure:"heartbeatSec"`
+	ClientChanSize int `mapstructure:"clientChanSize"`
+}
+
+type HubConfig struct {
+	Shards          int  `mapstructure:"shards"`
+	DropSlowClient  bool `mapstructure:"dropSlowClient"`
+	MaxConnsPerUser int  `mapstructure:"maxConnsPerUser"`
+	RingBufSize     int  `mapstructure:"ringBufSize"`
+}
+
+type GrpcConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+func Default() *Config {
+	return &Config{
+		Server: ServerConfig{Addr: 8080},
+		Sse:    SSEConfig{HeartbeatSec: 15, ClientChanSize: 64},
+		Hub:    HubConfig{Shards: 256, DropSlowClient: true, MaxConnsPerUser: 10, RingBufSize: 64},
+		Grpc:   GrpcConfig{Enabled: false},
+	}
+}
+
+func Load(path string) (*Config, error) {
+	configFile, err := findConfigFile(path)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 
-	vip.AddConfigPath(path + "/config")
-	vip.SetConfigName("config")
+	vip := viper.New()
+	vip.SetConfigFile(configFile)
 	vip.SetConfigType("yaml")
 
 	if err := vip.ReadInConfig(); err != nil {
-		panic(err)
-	}
-	var cfg config
-	err = vip.Unmarshal(&cfg)
-	if err != nil {
-		panic(err)
+		return nil, err
 	}
 
-	return &cfg
+	cfg := Default()
+	if err := vip.Unmarshal(cfg); err != nil {
+		return nil, err
+	}
+
+	return cfg, nil
+}
+
+func findConfigFile(path string) (string, error) {
+	if path != "" {
+		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			return path, nil
+		}
+		return "", fmt.Errorf("config file not found: %s", path)
+	}
+
+	if env := os.Getenv("CONFIG_FILE"); env != "" {
+		if info, err := os.Stat(env); err == nil && !info.IsDir() {
+			return env, nil
+		}
+	}
+
+	candidates := []string{}
+	if exe, err := os.Executable(); err == nil {
+		candidates = append(candidates, filepath.Dir(exe))
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		candidates = append(candidates, cwd)
+	}
+
+	for _, start := range candidates {
+		for dir := start; ; dir = filepath.Dir(dir) {
+			candidate := filepath.Join(dir, "config", "config.yaml")
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+				return candidate, nil
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+		}
+	}
+
+	return "", fmt.Errorf("config file not found")
 }

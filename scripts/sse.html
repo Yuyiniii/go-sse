@@ -1,175 +1,743 @@
 <!DOCTYPE html>
 <html lang="zh">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SSE 测试</title>
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            margin: 20px;
-        }
-        h1 {
-            color: #333;
-        }
-        #messages {
-            border: 1px solid #ccc;
-            padding: 10px;
-            max-height: 400px;
-            overflow-y: auto;
-            margin-top: 20px;
-        }
-        .message {
-            margin: 5px 0;
-            padding: 8px;
-            border-radius: 4px;
-            background-color: #f9f9f9;
-        }
-        .control-buttons {
-            margin-top: 20px;
-        }
-        .status {
-            margin-top: 10px;
-            color: green;
-        }
-        .error {
-            color: red;
-        }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SSE 测试台</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #f5f6f8;
+      --surface: #ffffff;
+      --border: #e2e4e8;
+      --primary: #4f7ef0;
+      --primary-dark: #3a63d0;
+      --danger: #e05252;
+      --success: #38a169;
+      --warn: #d97706;
+      --text: #1a202c;
+      --muted: #718096;
+      --badge-data: #ebf4ff;
+      --badge-data-text: #2b6cb0;
+      --badge-ping: #f0f0f0;
+      --badge-ping-text: #718096;
+      --badge-sys: #f0fdf4;
+      --badge-sys-text: #276749;
+      --badge-err: #fff5f5;
+      --badge-err-text: #c53030;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 13px;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Top bar ── */
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .topbar h1 { font-size: 15px; font-weight: 700; color: var(--text); white-space: nowrap; }
+    .topbar input {
+      flex: 1;
+      max-width: 240px;
+      padding: 5px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    .conn-badge {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-left: auto;
+      white-space: nowrap;
+    }
+    .conn-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #ccc;
+      flex-shrink: 0;
+    }
+    .conn-dot.on  { background: var(--success); box-shadow: 0 0 0 3px rgba(56,161,105,.2); }
+    .conn-dot.off { background: #ccc; }
+    .hb-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #ccc;
+      flex-shrink: 0;
+      transition: background .15s;
+    }
+    .hb-dot.pulse { background: var(--primary); }
+
+    /* ── Layout ── */
+    .layout {
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── Left panel ── */
+    .left {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .card-head {
+      padding: 8px 12px;
+      background: var(--bg);
+      font-weight: 600;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .card-head .arrow { transition: transform .2s; font-size: 10px; }
+    .card-head.collapsed .arrow { transform: rotate(-90deg); }
+    .card-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; }
+    .card-body.hidden { display: none; }
+
+    label { font-size: 11px; color: var(--muted); display: block; margin-bottom: 2px; }
+    input[type=text], input[type=number] {
+      width: 100%;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 12px;
+      outline: none;
+      transition: border-color .15s;
+    }
+    input:focus { border-color: var(--primary); }
+
+    .row { display: flex; gap: 6px; }
+    .row input { flex: 1; min-width: 0; }
+
+    .btn {
+      padding: 6px 12px;
+      border: none;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity .15s;
+    }
+    .btn:hover { opacity: .85; }
+    .btn:disabled { opacity: .4; cursor: default; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-danger  { background: var(--danger);  color: #fff; }
+    .btn-outline {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .btn-sm { padding: 4px 10px; font-size: 11px; }
+    .btn-full { width: 100%; }
+    .btn-group { display: flex; gap: 6px; }
+
+    /* Publish tabs */
+    .tabs { display: flex; gap: 2px; margin-bottom: 8px; flex-wrap: wrap; }
+    .tab {
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: transparent;
+      transition: all .15s;
+    }
+    .tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .tab-content { display: none; flex-direction: column; gap: 7px; }
+    .tab-content.active { display: flex; }
+
+    /* clientId highlight */
+    .clientid-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px;
+      background: var(--badge-data);
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    .clientid-box strong { color: var(--primary); }
+    .clientid-box .copy-btn {
+      margin-left: auto;
+      cursor: pointer;
+      color: var(--primary);
+      font-size: 11px;
+      border: none;
+      background: none;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    .clientid-box .copy-btn:hover { background: rgba(79,126,240,.1); }
+
+    /* Status table */
+    .status-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    .status-table th {
+      text-align: left;
+      padding: 4px 6px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .status-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); }
+    .status-table tr:last-child td { border-bottom: none; }
+    .status-table .me { background: #fffbeb; }
+    .status-empty { color: var(--muted); font-size: 12px; text-align: center; padding: 12px; }
+
+    /* ── Right panel (log) ── */
+    .right { display: flex; flex-direction: column; overflow: hidden; }
+
+    .log-head {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .log-head h2 { font-size: 13px; font-weight: 700; }
+    .log-count {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1px 8px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .log-controls { display: flex; gap: 6px; margin-left: auto; align-items: center; }
+    .toggle-label { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); cursor: pointer; }
+    .toggle-label input[type=checkbox] { cursor: pointer; }
+
+    .log { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; background: var(--bg); }
+
+    .log-entry {
+      display: grid;
+      grid-template-columns: 56px 46px 1fr;
+      gap: 6px;
+      align-items: baseline;
+      padding: 5px 8px;
+      border-radius: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      word-break: break-all;
+      animation: fadeIn .15s ease;
+    }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; } }
+
+    .log-time { font-size: 10px; color: var(--muted); white-space: nowrap; }
+
+    .badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .03em;
+      white-space: nowrap;
+    }
+    .badge-data { background: var(--badge-data); color: var(--badge-data-text); }
+    .badge-ping { background: var(--badge-ping); color: var(--badge-ping-text); }
+    .badge-sys  { background: var(--badge-sys);  color: var(--badge-sys-text); }
+    .badge-err  { background: var(--badge-err);  color: var(--badge-err-text); }
+
+    .log-entry.entry-ping { opacity: .65; }
+    .log-entry.entry-err  { border-color: #fed7d7; }
+
+    .log-text { line-height: 1.5; }
+    .log-text .evtid { font-size: 10px; color: var(--muted); margin-right: 4px; }
+
+    /* toast */
+    .toast {
+      position: fixed;
+      bottom: 20px; right: 20px;
+      padding: 8px 14px;
+      background: var(--text);
+      color: #fff;
+      border-radius: 8px;
+      font-size: 12px;
+      opacity: 0;
+      transition: opacity .2s;
+      pointer-events: none;
+    }
+    .toast.show { opacity: 1; }
+  </style>
 </head>
 <body>
-<h1>SSE 测试页面</h1>
-<div class="control-buttons">
-    <input type="number" id="userIdInput" placeholder="输入 UserId" />
-    <input type="text" id="clientTypeInput" placeholder="输入 Client Type" />
-    <input type="text" id="topicsInput" placeholder="输入 Topics (用逗号分隔)" />
-    <button id="startSingleButton">启动单个连接</button>
-    <button id="stopSingleButton">停止单个连接</button>
-    <button id="startAllButton">启动所有连接</button>
-    <button id="stopAllButton">停止所有连接</button>
+
+<!-- Top bar -->
+<div class="topbar">
+  <h1>SSE 测试台</h1>
+  <div style="display:flex;align-items:center;gap:4px;">
+    <label style="margin:0;font-size:11px;color:var(--muted);white-space:nowrap">服务地址</label>
+    <input type="text" id="serverUrl" value="http://localhost:8080" style="max-width:200px">
+  </div>
+  <div class="conn-badge">
+    <span class="conn-dot" id="connDot"></span>
+    <span id="connLabel">未连接</span>
+    &nbsp;|&nbsp;
+    <span class="hb-dot" id="hbDot"></span>
+    <span id="hbLabel">心跳</span>
+  </div>
 </div>
-<div id="messages"></div>
-<div id="status" class="status"></div>
+
+<!-- Main layout -->
+<div class="layout">
+
+  <!-- Left: controls -->
+  <div class="left">
+
+    <!-- Connect -->
+    <div class="card">
+      <div class="card-head" data-target="connect-body">连接 <span class="arrow">▾</span></div>
+      <div class="card-body" id="connect-body">
+        <div>
+          <label>userId</label>
+          <input type="number" id="userId" value="1" min="1">
+        </div>
+        <div>
+          <label>clientType</label>
+          <input type="text" id="clientType" value="web">
+        </div>
+        <div>
+          <label>topics（逗号分隔）</label>
+          <input type="text" id="topics" value="news,alerts">
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-primary btn-full" id="connectBtn" onclick="connect()">建立连接</button>
+          <button class="btn btn-danger" id="disconnectBtn" onclick="disconnect()" disabled>断开</button>
+        </div>
+        <div id="clientIdBox" style="display:none" class="clientid-box">
+          clientId: <strong id="clientIdVal">—</strong>
+          <button class="copy-btn" onclick="copyClientId()" title="复制 clientId">复制</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Subscribe / Unsubscribe -->
+    <div class="card">
+      <div class="card-head" data-target="sub-body">订阅管理 <span class="arrow">▾</span></div>
+      <div class="card-body" id="sub-body">
+        <div>
+          <label>clientId（自动填入）</label>
+          <input type="text" id="subClientId" placeholder="连接后自动填入">
+        </div>
+        <div>
+          <label>topics（逗号分隔）</label>
+          <input type="text" id="subTopics" placeholder="例: sports,finance">
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-primary btn-full" onclick="subscribe()">订阅</button>
+          <button class="btn btn-outline btn-full" onclick="unsubscribe()">取消订阅</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Publish -->
+    <div class="card">
+      <div class="card-head" data-target="pub-body">发布消息 <span class="arrow">▾</span></div>
+      <div class="card-body" id="pub-body">
+        <div class="tabs">
+          <button class="tab active" data-tab="pub-topic">Topic</button>
+          <button class="tab" data-tab="pub-user">用户</button>
+          <button class="tab" data-tab="pub-type">类型</button>
+          <button class="tab" data-tab="pub-client">指定客户端</button>
+        </div>
+
+        <!-- By Topic -->
+        <div class="tab-content active" id="pub-topic">
+          <div>
+            <label>topic</label>
+            <input type="text" id="pt-topic" value="news">
+          </div>
+          <div>
+            <label>message</label>
+            <input type="text" id="pt-msg" placeholder="消息内容">
+          </div>
+          <button class="btn btn-primary btn-full" onclick="publishTopic()">发送</button>
+        </div>
+
+        <!-- By User -->
+        <div class="tab-content" id="pub-user">
+          <div>
+            <label>userId</label>
+            <input type="number" id="pu-uid" value="1">
+          </div>
+          <div>
+            <label>message</label>
+            <input type="text" id="pu-msg" placeholder="消息内容">
+          </div>
+          <button class="btn btn-primary btn-full" onclick="publishUser()">发送</button>
+        </div>
+
+        <!-- By Type -->
+        <div class="tab-content" id="pub-type">
+          <div>
+            <label>clientType</label>
+            <input type="text" id="pct-type" value="web">
+          </div>
+          <div>
+            <label>message</label>
+            <input type="text" id="pct-msg" placeholder="消息内容">
+          </div>
+          <button class="btn btn-primary btn-full" onclick="publishType()">发送</button>
+        </div>
+
+        <!-- To Client -->
+        <div class="tab-content" id="pub-client">
+          <div>
+            <label>userId</label>
+            <input type="number" id="pc-uid" value="1">
+          </div>
+          <div>
+            <label>clientType</label>
+            <input type="text" id="pc-type" value="web">
+          </div>
+          <div>
+            <label>message</label>
+            <input type="text" id="pc-msg" placeholder="消息内容">
+          </div>
+          <button class="btn btn-primary btn-full" onclick="publishToClient()">发送</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Status -->
+    <div class="card">
+      <div class="card-head" data-target="status-body">连接状态 <span class="arrow">▾</span></div>
+      <div class="card-body" id="status-body">
+        <div class="btn-group">
+          <button class="btn btn-outline btn-full" onclick="fetchStatus()">刷新状态</button>
+        </div>
+        <div id="statusContent"><p class="status-empty">点击刷新获取状态</p></div>
+      </div>
+    </div>
+
+  </div><!-- /left -->
+
+  <!-- Right: message log -->
+  <div class="right">
+    <div class="log-head">
+      <h2>消息日志</h2>
+      <span class="log-count" id="logCount">0</span>
+      <div class="log-controls">
+        <label class="toggle-label">
+          <input type="checkbox" id="showPing" checked> 显示心跳
+        </label>
+        <label class="toggle-label">
+          <input type="checkbox" id="autoScroll" checked> 自动滚动
+        </label>
+        <button class="btn btn-outline btn-sm" onclick="clearLog()">清空</button>
+      </div>
+    </div>
+    <div class="log" id="log"></div>
+  </div>
+
+</div><!-- /layout -->
+
+<div class="toast" id="toast"></div>
 
 <script>
-    const eventSources = {}; // 存储多个 EventSource 实例
+  let es = null;
+  let clientId = null;
+  let msgCount = 0;
+  let hbTimer = null;
 
-    // 创建一个 EventSource 连接
-    function startConnection(userId, clientType, topics) {
-        const topicsParam = encodeURIComponent(topics.join(','));
-        const eventSource = new EventSource(`http://localhost:8080/sse?userId=${userId}&clientType=${clientType}&topics=${topicsParam}`);
+  // ── Helpers ──
+  const $ = id => document.getElementById(id);
+  const server = () => $('serverUrl').value.replace(/\/$/, '');
 
-        eventSources[userId] = eventSource; // 存储连接
+  function toast(msg, ms = 2000) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    setTimeout(() => el.classList.remove('show'), ms);
+  }
 
-        eventSource.onmessage = function(event) {
-            appendMessage(`用户 ${userId} 接收到消息：${event.data}`);
-        };
+  function setConnected(on) {
+    $('connDot').className = 'conn-dot ' + (on ? 'on' : 'off');
+    $('connLabel').textContent = on ? `已连接 (uid=${$('userId').value})` : '未连接';
+    $('connectBtn').disabled = on;
+    $('disconnectBtn').disabled = !on;
+  }
 
-        eventSource.onerror = function(event) {
-            displayStatus(`用户 ${userId} 连接错误。`, 'error');
-            eventSource.close(); // 关闭连接
-            delete eventSources[userId]; // 从对象中删除连接
-        };
+  function pulseHb() {
+    clearTimeout(hbTimer);
+    $('hbDot').classList.add('pulse');
+    hbTimer = setTimeout(() => $('hbDot').classList.remove('pulse'), 400);
+  }
 
-        eventSource.onopen = function(event) {
-            displayStatus(`用户 ${userId} 的连接已打开`);
-        };
+  function log(type, text, evtId) {
+    const showPing = $('showPing').checked;
+    if (type === 'ping' && !showPing) return;
+
+    msgCount++;
+    $('logCount').textContent = msgCount;
+
+    const now = new Date();
+    const ts = now.toTimeString().slice(0, 8);
+
+    const entry = document.createElement('div');
+    entry.className = `log-entry entry-${type}`;
+
+    const badgeMap = { data: 'data', ping: 'ping', sys: 'sys', err: 'err' };
+    const labelMap = { data: 'DATA', ping: 'PING', sys: 'SYS', err: 'ERR' };
+
+    let textHtml = '';
+    if (evtId) textHtml += `<span class="evtid">#${evtId}</span>`;
+    textHtml += escHtml(text);
+
+    entry.innerHTML = `
+      <span class="log-time">${ts}</span>
+      <span class="badge badge-${badgeMap[type] || 'data'}">${labelMap[type] || type}</span>
+      <span class="log-text">${textHtml}</span>
+    `;
+
+    const logEl = $('log');
+    logEl.appendChild(entry);
+
+    if ($('autoScroll').checked) {
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+  }
+
+  function escHtml(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function clearLog() {
+    $('log').innerHTML = '';
+    msgCount = 0;
+    $('logCount').textContent = 0;
+  }
+
+  // ── SSE connection ──
+  function connect() {
+    const userId  = $('userId').value;
+    const ctype   = $('clientType').value;
+    const topics  = $('topics').value.trim();
+
+    if (!userId || !ctype || !topics) {
+      toast('请填写 userId、clientType 和 topics');
+      return;
     }
 
-    // 停止连接
-    function stopConnection(userId) {
-        const eventSource = eventSources[userId];
-        if (eventSource) {
-            eventSource.close(); // 关闭连接
-            delete eventSources[userId]; // 从对象中删除连接
-            displayStatus(`用户 ${userId} 的连接已停止`);
-        }
+    const url = `${server()}/sse?userId=${encodeURIComponent(userId)}&clientType=${encodeURIComponent(ctype)}&topics=${encodeURIComponent(topics)}`;
+    es = new EventSource(url);
+
+    es.addEventListener('connected', e => {
+      try {
+        const d = JSON.parse(e.data);
+        clientId = d.clientId;
+        $('clientIdVal').textContent = clientId;
+        $('clientIdBox').style.display = 'flex';
+        $('subClientId').value = clientId;
+      } catch (_) {
+        clientId = null;
+      }
+      setConnected(true);
+      log('sys', `已连接  userId=${userId}  clientType=${ctype}  topics=${topics}`);
+    });
+
+    es.onmessage = e => {
+      // unnamed messages (data: ...)
+      let display = e.data;
+      try { display = JSON.stringify(JSON.parse(e.data), null, 2); } catch (_) {}
+      log('data', display, e.lastEventId || null);
+    };
+
+    es.addEventListener('ping', e => {
+      pulseHb();
+      log('ping', e.data);
+    });
+
+    es.onerror = () => {
+      log('err', 'SSE 连接错误或已断开');
+      setConnected(false);
+      $('clientIdBox').style.display = 'none';
+      clientId = null;
+      es.close();
+      es = null;
+    };
+  }
+
+  function disconnect() {
+    if (es) { es.close(); es = null; }
+    setConnected(false);
+    $('clientIdBox').style.display = 'none';
+    clientId = null;
+    log('sys', '已手动断开连接');
+  }
+
+  function copyClientId() {
+    if (clientId == null) return;
+    navigator.clipboard.writeText(String(clientId)).then(() => toast('clientId 已复制'));
+  }
+
+  // ── Subscribe / Unsubscribe ──
+  async function subscribe() {
+    const cid    = $('subClientId').value.trim();
+    const topics = $('subTopics').value.trim();
+    if (!cid || !topics) { toast('请填写 clientId 和 topics'); return; }
+    const r = await apiFetch(`/subscribe?clientId=${encodeURIComponent(cid)}&topics=${encodeURIComponent(topics)}`);
+    if (r.ok) {
+      log('sys', `已订阅  clientId=${cid}  topics=${topics}`);
+      toast('订阅成功');
+    } else {
+      log('err', `订阅失败 ${r.status}: ${await r.text()}`);
     }
+  }
 
-    // 添加消息到消息盒
-    function appendMessage(message) {
-        const messageContainer = document.getElementById('messages');
-        const messageDiv = document.createElement('div');
-        messageDiv.className = 'message';
-        messageDiv.textContent = message;
-        messageContainer.appendChild(messageDiv);
+  async function unsubscribe() {
+    const cid    = $('subClientId').value.trim();
+    const topics = $('subTopics').value.trim();
+    if (!cid || !topics) { toast('请填写 clientId 和 topics'); return; }
+    const r = await apiFetch(`/unsubscribe?clientId=${encodeURIComponent(cid)}&topics=${encodeURIComponent(topics)}`);
+    if (r.ok) {
+      log('sys', `已取消订阅  clientId=${cid}  topics=${topics}`);
+      toast('取消订阅成功');
+    } else {
+      log('err', `取消订阅失败 ${r.status}: ${await r.text()}`);
     }
+  }
 
-    // 显示状态信息
-    function displayStatus(message, type = 'status') {
-        const statusContainer = document.getElementById('status');
-        statusContainer.textContent = message;
-        statusContainer.className = type === 'error' ? 'error' : 'status';
+  // ── Publish ──
+  async function publishTopic() {
+    const topic = $('pt-topic').value.trim();
+    const msg   = $('pt-msg').value.trim();
+    if (!topic || !msg) { toast('请填写 topic 和消息'); return; }
+    const r = await apiFetch(`/publishByTopic?topic=${enc(topic)}&message=${enc(msg)}`);
+    if (r.ok) { log('sys', `→ topic=${topic}: ${msg}`); $('pt-msg').value = ''; }
+    else log('err', `发送失败 ${r.status}`);
+  }
+
+  async function publishUser() {
+    const uid = $('pu-uid').value;
+    const msg = $('pu-msg').value.trim();
+    if (!uid || !msg) { toast('请填写 userId 和消息'); return; }
+    const r = await apiFetch(`/publishByUserId?userId=${enc(uid)}&message=${enc(msg)}`);
+    if (r.ok) { log('sys', `→ userId=${uid}: ${msg}`); $('pu-msg').value = ''; }
+    else log('err', `发送失败 ${r.status}`);
+  }
+
+  async function publishType() {
+    const ct  = $('pct-type').value.trim();
+    const msg = $('pct-msg').value.trim();
+    if (!ct || !msg) { toast('请填写 clientType 和消息'); return; }
+    const r = await apiFetch(`/publishByClientType?clientType=${enc(ct)}&message=${enc(msg)}`);
+    if (r.ok) { log('sys', `→ clientType=${ct}: ${msg}`); $('pct-msg').value = ''; }
+    else log('err', `发送失败 ${r.status}`);
+  }
+
+  async function publishToClient() {
+    const uid = $('pc-uid').value;
+    const ct  = $('pc-type').value.trim();
+    const msg = $('pc-msg').value.trim();
+    if (!uid || !ct || !msg) { toast('请填写完整参数'); return; }
+    const r = await apiFetch(`/publishToClient?userId=${enc(uid)}&clientType=${enc(ct)}&message=${enc(msg)}`);
+    if (r.ok) { log('sys', `→ userId=${uid} & clientType=${ct}: ${msg}`); $('pc-msg').value = ''; }
+    else log('err', `发送失败 ${r.status}`);
+  }
+
+  // ── Status ──
+  async function fetchStatus() {
+    const r = await apiFetch('/status');
+    if (!r.ok) { log('err', `获取状态失败 ${r.status}`); return; }
+    const data = await r.json();
+    const container = $('statusContent');
+    if (!data || data.length === 0) {
+      container.innerHTML = '<p class="status-empty">当前无连接</p>';
+      return;
     }
+    const rows = data.map(c => {
+      const me = clientId && c.clientId == clientId ? ' class="me"' : '';
+      const topics = (c.topics || []).join(', ') || '—';
+      return `<tr${me}><td>${c.clientId}</td><td>${c.userId}</td><td>${escHtml(c.type)}</td><td>${escHtml(topics)}</td></tr>`;
+    }).join('');
+    container.innerHTML = `
+      <table class="status-table">
+        <thead><tr><th>clientId</th><th>userId</th><th>type</th><th>topics</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <p style="font-size:11px;color:var(--muted);margin-top:6px">共 ${data.length} 个连接，高亮行为当前连接</p>
+    `;
+  }
 
-    // 启动单个连接按钮的事件处理
-    document.getElementById('startSingleButton').onclick = function() {
-        const userId = document.getElementById('userIdInput').value;
-        const clientType = document.getElementById('clientTypeInput').value;
-        const topicsInput = document.getElementById('topicsInput').value;
+  // ── Utils ──
+  const enc = s => encodeURIComponent(s);
 
-        if (!userId || isNaN(userId) || userId <= 0) {
-            alert('请提供有效的 UserId。');
-            return;
-        }
-        if (!clientType) {
-            alert('请提供有效的 Client Type。');
-            return;
-        }
-        const topics = topicsInput.split(',').map(topic => topic.trim()).filter(topic => topic);
-        if (topics.length === 0) {
-            alert('请提供有效的 Topics。');
-            return;
-        }
+  function apiFetch(path) {
+    return fetch(server() + path).catch(e => {
+      log('err', '请求失败: ' + e.message);
+      return { ok: false, status: 0, text: () => Promise.resolve(e.message) };
+    });
+  }
 
-        // 直接启动连接，不判断是否已存在
-        startConnection(userId, clientType, topics);
-    };
+  // ── Accordion ──
+  document.querySelectorAll('.card-head').forEach(head => {
+    head.addEventListener('click', () => {
+      const body = document.getElementById(head.dataset.target);
+      const collapsed = body.classList.toggle('hidden');
+      head.classList.toggle('collapsed', collapsed);
+    });
+  });
 
-    // 停止单个连接按钮的事件处理
-    document.getElementById('stopSingleButton').onclick = function() {
-        const userId = document.getElementById('userIdInput').value;
-        if (!userId) {
-            alert('请提供有效的 UserId。');
-            return;
-        }
-        stopConnection(userId);
-    };
+  // ── Publish tabs ──
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      const group = tab.closest('.card-body');
+      group.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      group.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+      tab.classList.add('active');
+      group.querySelector('#' + tab.dataset.tab).classList.add('active');
+    });
+  });
 
-    // 启动所有连接按钮的事件处理
-    document.getElementById('startAllButton').onclick = function() {
-        const clientType = document.getElementById('clientTypeInput').value;
-        const topicsInput = document.getElementById('topicsInput').value;
-        const topics = topicsInput.split(',').map(topic => topic.trim()).filter(topic => topic);
-
-        if (!clientType) {
-            alert('请提供有效的 Client Type。');
-            return;
-        }
-        if (topics.length === 0) {
-            alert('请提供有效的 Topics。');
-            return;
-        }
-
-        // 启动所有连接，包括新的连接
-        Object.keys(eventSources).forEach(userId => {
-            stopConnection(userId); // 先停止已存在的连接
-        });
-
-        // 对于每个用户 ID 启动连接
-        const userIds = [...new Set([1, 2, 3])]; // 示例用户 ID，可以根据实际需要更新
-        userIds.forEach(userId => {
-            startConnection(userId, clientType, topics);
-        });
-    };
-
-    // 停止所有连接按钮的事件处理
-    document.getElementById('stopAllButton').onclick = function() {
-        for (const userId in eventSources) {
-            stopConnection(userId); // 停止所有连接
-        }
-        displayStatus("所有连接已停止");
-    };
+  // ── Enter to send in message fields ──
+  ['pt-msg','pu-msg','pct-msg','pc-msg'].forEach(id => {
+    const el = $(id);
+    if (el) el.addEventListener('keydown', e => { if (e.key === 'Enter') el.closest('.tab-content').querySelector('.btn-primary').click(); });
+  });
 </script>
 </body>
 </html>
